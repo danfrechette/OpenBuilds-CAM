@@ -252,13 +252,10 @@
 														</span>
 														<span class="caption">Shapes</span>
 													</button>
-													<ul class="ribbon-dropdown" data-role="dropdown" data-duration="100">
-														<li onclick="Metro.dialog.open(' #addShapeCircle ');"><a href="#">Circle</a></li>
-														<li onclick="Metro.dialog.open(' #addShapeRect ');"><a href="#">Rectangle</a></li>
+													<ul class="ribbon-dropdown" id="shapesDropdownMenu" data-role="dropdown" data-duration="100">
+													<!-- Populated dynamically by shapeModals.js -->
 													</ul>
 												</div>
-
-
 
 												<div class="ribbon-group">
 
@@ -694,7 +691,7 @@
 	<script type="text/javascript" src="lib/opentypejs/opentype.min.js"></script>
 
 	<!-- SimpleCAD -->
-	<script type="text/javascript" src="js/basic-cad-shapes.js"></script>
+	<!-- <script type="text/javascript" src="js/basic-cad-shapes.js"></script> -->
 	<script type="text/javascript" src="js/basic-cad-text.js"></script>
 	<script type="text/javascript" src="js/basic-cad-iconslib.js"></script>
 
@@ -770,6 +767,7 @@
 	<script src="workers/toolpath/toolpath.js"></script>
 	<script src="workers/toolpath/worker/toolpathworker.js"></script>
 
+	<script type="module" src="js/shapeModals.js"></script>
 	<script src="js/tool-library-defaults.js"></script>
 	<script src="js/tool-library.js"></script>
 
