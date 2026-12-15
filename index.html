@@ -33,36 +33,89 @@
 		<link rel="manifest" href="/manifest.json">
 
 		<style>
-			/* Navbar container */
-			.navbar {
+			/* Consolidated 48px header bar */
+			.header-bar {
 				background-color: #000;
 				height: 48px;
 				display: flex;
 				align-items: center;
-				padding: 0 20px;
-				margin: 0px;
+				gap: 16px;
+				padding: 0 12px;
+				margin: 0;
 			}
 
-			/* Navbar links styled as tabs */
-			.navbar a {
+			.header-logo {
+				height: 34px;
+				width: auto;
+				display: block;
+				flex-shrink: 0;
+			}
+
+			/* Custom tab bar inside the 48px header */
+			.header-tabs {
+				display: flex;
+				align-items: center;
+				list-style: none;
+				margin: 0;
+				padding: 0;
+				height: 48px;
+			}
+
+			.header-tabs li {
+				height: 48px;
+				margin: 0;
+			}
+
+			.header-tabs li a {
 				color: #fff;
 				font-family: "Open Sans", Helvetica, Arial, sans-serif;
 				font-size: 13px;
 				text-decoration: none;
-				padding: 0 15px;
+				padding: 0 16px;
 				height: 48px;
 				line-height: 48px;
 				display: inline-block;
+				transition: background-color 0.15s ease-in-out;
 			}
 
-			/* Hover effect */
-			.navbar a:hover {
-				background-color: #ff0000;
+			.header-tabs li a:hover {
+				background-color: #333;
 			}
 
-			/* Hover effect */
-			.navbar a.active {
+			.header-tabs li a.active {
 				background-color: #ff0000;
+				color: #fff;
+			}
+
+			/* Reclaim vertical space for the design canvas */
+			#col1 .window-content {
+				display: flex;
+				flex-direction: column;
+				height: calc(100% - 48px);
+				padding-top: 0 !important;
+				overflow: hidden;
+			}
+
+			#col1 .ribbon-panel {
+				flex-shrink: 0;
+				background: inherit;
+				border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+			}
+
+			#col1 .ribbon-panel .section {
+				display: none;
+			}
+
+			#col1 .ribbon-panel .section.active {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: stretch;
+			}
+
+			#col1 #renderArea {
+				flex: 1 1 auto;
+				height: auto !important;
+				min-height: 0;
 			}
 
 			.bg-obred {
@@ -113,23 +166,20 @@
 			<div data-role="splitter" data-split-sizes="80,20" data-min-sizes="480,400" class="h-100">
 				<div id="col1" style="overflow: hidden;">
 					<div class="window drop-shadow" style="height: calc(100% - 10px); overflow: hidden;">
-						<div class="window-caption bg-black" style="height: 90px; padding: 10px;">
-							<img src="images/OpenBuildsCAM.svg" height="70" alt="OpenBuilds CAM" />
-							<div class="navbar">
-								<a href="https://us.openbuilds.com" target="_blank">Part Store</a>
-								<a href="https://docs.openbuilds.com" target="_blank">Documentation</a>
-								<a href="https://builds.openbuilds.com" target="_blank">Community</a>
-								<a href="https://support.openbuilds.com" target="_blank">Support</a>
-							</div>
+						<!-- Consolidated 48px Header with OpenBuilds Icon + Project/Settings Tabs -->
+						<div class="header-bar">
+							<img src="images/OpenBuildsCAM.svg" class="header-logo" alt="OpenBuilds CAM" />
+							<ul class="header-tabs" id="top-ribbon-tabs">
+								<li><a href="#section-workspace" class="active"><i class="fas fa-object-group"></i> Project</a></li>
+								<li><a href="#section-settings"><i class="fa fa-fw fa-cogs"></i> Settings</a></li>
+							</ul>
 						</div>
-						<div class="window-content pt-2" style="overflow:hidden; ">
-							<nav data-role="ribbonmenu">
-								<ul class="tabs-holder">
-									<li><a href="#section-workspace"><i class="fas fa-object-group"></i> Project</a></li>
-									<li><a href="#section-settings"><i class="fa fa-fw fa-cogs"></i> Settings</a></li>
-								</ul>
-								<div class="content-holder">
-									<div class="section" id="section-workspace">
+
+						<div class="window-content" style="overflow:hidden;">
+							<!-- Ribbon tool groups (kept as .ribbon-menu.ribbon-panel so existing ribbon CSS applies) -->
+							<div class="ribbon-menu ribbon-panel">
+								<div class="content-holder" style="display: block;">
+									<div class="section active" id="section-workspace" style="display: flex;">
 
 										<div class="group">
 
@@ -351,7 +401,8 @@
 
 
 									</div>
-							</nav>
+								</div>
+							</div>
 							<div id="renderArea">
 
 								<div style="position: absolute; top: 10px; right:10px; z-index: 1; max-width: 100px; max-width: 100px;" id="overlayimg"></div>
@@ -425,7 +476,7 @@
 				<div id="col2">
 					<!-- <div style="height: 100%; overflow-y:hidden; padding-right:5px;"> -->
 
-					<div data-role="splitter" data-split-mode="vertical" data-split-sizes="25,55,10,10" data-min-sizes="200,200,100,110" class="h-100">
+					<div data-role="splitter" data-split-mode="vertical" data-split-sizes="25,10,55,10,10" data-min-sizes="200,100,200,100,110" class="h-100">
 						<div id="renderDocuments" class="window drop-shadow">
 							<div class="window-caption bg-black">
 								<i class="far fa-file-alt fa-fw ml-1 mr-1"></i>
@@ -448,7 +499,8 @@
 
 								<div id="documentstree">
 									<div id="nodocuments" style="display:none;">
-										<p class="text-secondary text-center mt-3">Please load some vectors from DXF (Polylines) or SVG (Paths); or Images (Traceable); or insert a Shape, Icon or some Text using the built-in tools to get started
+										<p class="text-secondary text-center mt-3">
+											Please load some vectors from DXF (Polylines) or SVG (Paths); or Images (Traceable); or insert a Shape, Icon or some Text using the built-in tools to get started
 										</p>
 										<p class="text-center">
 											<button class="ob-button bg-obred fg-white drop-shadow" style="width: 300px;" title="Open Drawing" onclick="$('#file').click();"><span class="far fa-folder-open fa-fw icon"></span>Open Drawing</button>
@@ -461,19 +513,40 @@
 								</div>
 
 							</div>
+						</div>
 
+						<div id="renderMaterials" class="window drop-shadow">
+							<div class="window-caption bg-black">
+								<i class="fas fa-layer-group fa-fw ml-1 mr-1"></i>
+								<span class="title">2. Default Material 
+									<span class="workspaceTitle"></span>
+								</span>
+							</div>
+							<div id="ob-tl-mat-sec-body" style="margin:6px;">
+								<div style="display:flex; gap:6px; align-items:center;">
+									<select id="ob-tl-global-mat-select" aria-label="Default Material" style="flex:1; height:35px; font-size:12px; padding:2px 6px; border:1px solid #b0bec5; background:#fff; cursor:pointer;">
+										<option value="" selected>-- All Materials (No Filter) --</option>
+									</select>
+									<button type="button" id="ob-tl-mat-manage-btn" class="button drop-shadow" title="Open Tool & Material Library" style="height:35px; padding:0 10px;">
+										<span class="fas fa-tools"></span>
+									</button>
+								</div>
+								<div id="ob-tl-mat-filter-count" style="font-size:11px; color:#546e7a; margin-top:4px;"></div>
+							</div>
 						</div>
 						<div class="window drop-shadow mt-2">
 							<div class="window-caption bg-black">
 								<i class="fas fa-tasks fa-fw ml-1 mr-1"></i>
-								<span class="title">2. Configure Toolpaths</span>
+								<span class="title">3. Configure Toolpaths</span>
 								<div class="buttons">
 
 								</div>
 							</div>
 							<div id="tpathoverlay" class="text-center mt-1">
 								<div class="split-button drop-shadow">
-									<button class="button" id="addJobBtn" onclick="addJob(-1);"><span class="icon fa-fw fa fa-plus"></span><span class="addJobBtn-text">Please select Vector(s) to create toolpaths</span></button>
+									<button class="button" id="addJobBtn" onclick="addJob(-1);"><span class="icon fa-fw fa fa-plus"></span>
+										<span class="addJobBtn-text">Please select Vector(s) to create toolpaths</span>
+									</button>
 									<button class="split dropdown-toggle outline" id="addJobMenuBtn" display: none;></button>
 									<ul class="d-menu" data-role="dropdown" id="toolpathsmenu">
 										<!--  -->
@@ -498,7 +571,7 @@
 						<div class="window drop-shadow mt-2">
 							<div class="window-caption bg-black">
 								<i class="fa fa-cubes fa-fw ml-1 mr-1"></i>
-								<span class="title">3. Create G-code</span>
+								<span class="title">4. Create G-code</span>
 								<div class="buttons">
 								</div>
 							</div>
@@ -510,7 +583,7 @@
 						<div class="window drop-shadow mt-2">
 							<div class="window-caption bg-black">
 								<i class="fa fa-save fa-fw ml-1 mr-1"></i>
-								<span class="title">4. Export G-code</span>
+								<span class="title">5. Export G-code</span>
 								<div class="buttons">
 								</div>
 							</div>
@@ -697,7 +770,8 @@
 	<script src="workers/toolpath/toolpath.js"></script>
 	<script src="workers/toolpath/worker/toolpathworker.js"></script>
 
-
+	<script src="js/tool-library-defaults.js"></script>
+	<script src="js/tool-library.js"></script>
 
 	<!-- OpenJSCAD -->
 	<!-- <script src="lib/openjscad/src/csg.js"></script>
@@ -745,6 +819,20 @@
 		gtag('js', new Date());
 
 		gtag('config', 'G-99W0NNG5PL');
+	</script>
+
+	<script>
+		$(function() {
+			$('#top-ribbon-tabs a').on('click', function(e) {
+				e.preventDefault();
+				var targetId = $(this).attr('href');
+				$('#top-ribbon-tabs a').removeClass('active');
+				$(this).addClass('active');
+				$('.ribbon-panel .section').removeClass('active').hide();
+				$(targetId).addClass('active').css('display', 'flex');
+				$(window).trigger('resize');
+			});
+		});
 	</script>
 
 </html>
