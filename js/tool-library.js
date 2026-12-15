@@ -7,6 +7,15 @@
   const ACTIVE_MAT_KEY = 'ob_cam_active_material_v1';
 
   
+function resetMaterialFilter() {
+  activeMaterialName = '';
+  localStorage.setItem(ACTIVE_MAT_KEY, '');
+
+  refreshMaterialSectionUI();
+  refreshAllQuickBars();
+}
+
+window.resetMaterialFilter = resetMaterialFilter;
 
   function slugifyMaterial(name) {
     const slug = String(name || 'material')
@@ -1174,6 +1183,12 @@
     });
 
     observer.observe(document.body, { childList: true, subtree: true });
+
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('#newProject, [data-action="newProject"]')) {
+        resetMaterialFilter();
+      }
+    });
   }
 
   if (document.readyState === 'loading') {

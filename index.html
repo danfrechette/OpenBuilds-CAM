@@ -197,12 +197,12 @@
 
 										<div class="group">
 											<div class="ribbon-group">
-												<button class="ribbon-icon-button" onclick="storeUndo(true); objectsInScene.length = 0; toolpathsInScene.length = 0; trashGcode(); fillTree(); $('.workspaceTitle').html('');">
+												<button class="ribbon-icon-button" onclick="storeUndo(true); objectsInScene.length = 0; toolpathsInScene.length = 0; trashGcode(); fillTree(); $('.workspaceTitle').html(''); if (window.resetMaterialFilter) resetMaterialFilter();">
 													<span class="icon">
 														<span class="far fa-file"></span>
 													</span>
 													<span class="caption">New (Empty) Project</span>
-												</button>
+												</button>			
 												<div>
 													<button class="ribbon-icon-button dropdown-toggle">
 														<span class="icon">
