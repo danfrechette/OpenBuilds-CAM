@@ -503,3 +503,71 @@ function prepgcodefile() {
 
   return g;
 }
+
+function hasGeneratedGcodeToOptimize() {
+  if (typeof toolpathsInScene === 'undefined' || !Array.isArray(toolpathsInScene) || toolpathsInScene.length === 0) {
+    return false;
+  }
+
+  for (let i = 0; i < toolpathsInScene.length; i++) {
+    const tp = toolpathsInScene[i];
+    if (
+      tp &&
+      tp.userData &&
+      tp.userData.visible &&
+      typeof tp.userData.gcode === 'string' &&
+      tp.userData.gcode.trim().length > 0
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function showGcodeOptimizerNotice(message, styleClass) {
+  if (typeof Metro !== 'undefined' && Metro.toast) {
+    Metro.toast.create(message, null, 3500, styleClass || 'bg-amber');
+  } else {
+    alert(message);
+  }
+}
+
+function optimizeGeneratedGcode() {
+  if (!hasGeneratedGcodeToOptimize()) {
+    showGcodeOptimizerNotice('No generated G-code found. Click "Generate G-Code" first.', 'bg-red');
+    return;
+  }
+
+  if (typeof optimizeSingleGcodeString !== 'function') {
+    showGcodeOptimizerNotice('Optimizer function is not loaded yet.', 'bg-red');
+    return;
+  }
+
+  let optimizedCount = 0;
+
+  for (let i = 0; i < toolpathsInScene.length; i++) {
+    const tp = toolpathsInScene[i];
+    if (
+      tp &&
+      tp.userData &&
+      tp.userData.visible &&
+      typeof tp.userData.gcode === 'string' &&
+      tp.userData.gcode.trim().length > 0
+    ) {
+      tp.userData.gcode = optimizeSingleGcodeString(tp.userData.gcode);
+      optimizedCount++;
+    }
+  }
+
+  if (optimizedCount === 0) {
+    showGcodeOptimizerNotice('No visible toolpaths with G-code could be optimized.', 'bg-amber');
+    return;
+  }
+
+  if (typeof parseGcodeInWebWorker === 'function') {
+    parseGcodeInWebWorker();
+  }
+
+  showGcodeOptimizerNotice(`Optimized G-code for ${optimizedCount} toolpath(s).`, 'bg-green');
+}

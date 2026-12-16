@@ -572,8 +572,16 @@
 								<div class="buttons">
 								</div>
 							</div>
-							<div class="window-content p-1 text-center  mt-1" style="overflow-y:hidden;">
-								<button class="button drop-shadow" style="width: 300px;" title=" Generate G-Code" id="generatetpgcode" onclick="makeGcode();"><span class="fa fa-cubes fa-fw icon"></span>Generate G-Code</button>
+							<div class="window-content p-1 text-center mt-1" style="overflow-y:hidden; display:flex; justify-content:center; gap:6px; align-items:center;">
+								<button class="button drop-shadow" style="flex:1; max-width:210px;" title="Generate G-Code" id="generatetpgcode" onclick="makeGcode();">
+									<span class="fa fa-cubes fa-fw icon"></span>Generate G-Code
+								</button>
+								<!-- <button class="button drop-shadow" style="flex:1; max-width:160px;" title="Optimize G-Code Rapid Moves" id="optimizegcodebtn" onclick="runGcodeOptimization();">
+									<span class="fas fa-route fa-fw icon"></span>Optimize
+								</button> -->
+								<button class="button drop-shadow" style="flex:1; max-width:160px;" title="Optimize G-Code Rapid Moves" id="optimizegcodebtn" onclick="optimizeGeneratedGcode();">
+									<span class="fas fa-route fa-fw icon"></span>Optimize
+								</button>
 							</div>
 						</div>
 
@@ -770,6 +778,7 @@
 	<script type="module" src="js/shapeModals.js"></script>
 	<script src="js/tool-library-defaults.js"></script>
 	<script src="js/tool-library.js"></script>
+	<script src="js/gcode_optimizer.js"></script>
 
 	<!-- OpenJSCAD -->
 	<!-- <script src="lib/openjscad/src/csg.js"></script>
