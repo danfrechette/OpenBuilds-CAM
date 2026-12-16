@@ -89,13 +89,13 @@ function euclidean(dx, dy) {
  * 2. OPTIMIZER STATE & GA CONFIGURATION
  * ========================================================================== */
 
-const DEFAULT_OPTIMIZE_GENERATIONS = 150;
+const DEFAULT_OPTIMIZE_GENERATIONS = 2000;
 
 let points = [];
 let running = false;
 let doPreciseMutate = true;
 
-// Genetic algorithm hyperparameters
+// Genetic algorithm hyperparameters 
 let POPULATION_SIZE;
 let ELITE_RATE;
 let CROSSOVER_PROBABILITY;
@@ -320,22 +320,7 @@ function GAInitialize() {
   setBestValue();
 }
 
-function GANextGeneration() {
-  currentGeneration++;
-  console.log('Gen:', currentGeneration, 'Pop length:', population?.length, 'Fitnesses:', population?.map(ind => ind?.fitness));
-  selection();
-  crossover();
-  mutation();
-  setBestValue();
-}
-
-function tribulate() {
-  for (let i = population.length >> 1; i < POPULATION_SIZE; i++) {
-    population[i] = randomIndivial(points.length);
-  }
-}
-
-function selection() {
+function gcode_selection() {
   const parents = [];
   const eliteCount = 4;
 
@@ -350,6 +335,12 @@ function selection() {
   }
 
   population = parents;
+}
+
+function tribulate() {
+  for (let i = population.length >> 1; i < POPULATION_SIZE; i++) {
+    population[i] = randomIndivial(points.length);
+  }
 }
 
 function crossover() {
@@ -569,6 +560,14 @@ function countDistances() {
   }
 }
 
+function GANextGeneration() {
+  currentGeneration++;
+  console.log('Gen:', currentGeneration, 'Pop length:', population?.length, 'Fitnesses:', population?.map(ind => ind?.fitness));
+  gcode_selection();
+  crossover();
+  mutation();
+  setBestValue();
+}
 
 /* ============================================================================
  * 5. PUBLIC ENTRY POINT FOR advanced-cam-gcode.js
@@ -579,6 +578,7 @@ function countDistances() {
  * the reordered G-code text. Returns the original string if fewer than 3
  * G0 blocks are present.
  */
+
 function optimizeSingleGcodeString(gcodeText, generations = DEFAULT_OPTIMIZE_GENERATIONS) {
   if (typeof gcodeText !== 'string' || gcodeText.trim().length === 0) {
     return gcodeText;
