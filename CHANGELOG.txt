@@ -1,3 +1,7 @@
+17 Dec 2026:  Added additional shapes and improved the interface to include rotational values.
+17 Dec 2026:  Added G-Code optimization to improve the path arrangements G0 to G0.
+17 Dec 2026:  Added a tool and material dialog.
+
 09 Dec 2024:  Added Pen Plotter Servo Pen Move Time Parameter
 02 Dec 2024:  Added Pen Plotter Hello World
 25 Nov 2024:  Added ACRO A1 profile and Scribe toolhead
