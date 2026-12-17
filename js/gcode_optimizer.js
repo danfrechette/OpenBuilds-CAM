@@ -90,12 +90,13 @@ function euclidean(dx, dy) {
  * ========================================================================== */
 
 const DEFAULT_OPTIMIZE_GENERATIONS = 2000;
+const DEFAULT_OPTIMIZE_MODE = 'sequential'; // 'sequential' | 'layer'
 
 let points = [];
 let running = false;
 let doPreciseMutate = true;
 
-// Genetic algorithm hyperparameters 
+// Genetic algorithm hyperparameters
 let POPULATION_SIZE;
 let ELITE_RATE;
 let CROSSOVER_PROBABILITY;
@@ -120,26 +121,35 @@ let eof = [];
 
 
 /* ============================================================================
- * 3. G-CODE BLOCK PARSING & REASSEMBLY
+ * 3. G-CODE BLOCK PARSING (GROUPED BY G0 XY LOCATION) & REASSEMBLY
  * ========================================================================== */
 
-function getXY(line) {
-  let x = false;
-  let y = false;
+function getAxisValue(line, axisChar) {
   const parts = line.split(/\s+/);
-
   for (let i = 0; i < parts.length; i++) {
-    const token = parts[i];
-    if (token.charAt(0) === 'x') {
+    const token = parts[i].toLowerCase();
+    if (token.charAt(0) === axisChar) {
       const val = Number(token.slice(1));
-      if (!Number.isNaN(val)) x = val;
-    } else if (token.charAt(0) === 'y') {
-      const val = Number(token.slice(1));
-      if (!Number.isNaN(val)) y = val;
+      if (!Number.isNaN(val)) return val;
     }
   }
+  return false;
+}
 
-  return [x, y];
+function getXY(line) {
+  const lower = line.toLowerCase();
+  return [getAxisValue(lower, 'x'), getAxisValue(lower, 'y')];
+}
+
+function extractPlungeZ(traceLines) {
+  for (let i = 0; i < traceLines.length; i++) {
+    const lower = traceLines[i].trimStart().toLowerCase();
+    if (lower.startsWith('g1 ') && /\bz-?\d/.test(lower)) {
+      const zVal = getAxisValue(lower, 'z');
+      if (zVal !== false) return zVal;
+    }
+  }
+  return 0;
 }
 
 /**
@@ -160,33 +170,26 @@ function extractParsedPositionsWithGcodeParser(content) {
   }
 }
 
-function findPreviousAxisCoordinate(allG0, axis) {
-  const regex = axis === 'x' ? /\bx/ : /\by/;
-  const axisIndex = axis === 'x' ? 0 : 1;
-
-  for (let g = allG0.length - 1; g >= 0; g--) {
-    const lines = allG0[g].followingLines;
-    for (let h = lines.length - 1; h >= 0; h--) {
-      const lower = lines[h].trimStart().toLowerCase();
-      const cmdPrefix = lower.substr(0, 3);
-      if ((cmdPrefix === 'g0 ' || cmdPrefix === 'g1 ') && regex.test(lower)) {
-        const coords = getXY(lower);
-        if (coords[axisIndex] !== false) {
-          return coords[axisIndex];
-        }
-      }
-    }
-  }
-
-  return false;
-}
-
+/**
+ * Parses G-code into unique XY location groups, each containing its Z-sorted
+ * passes:
+ * {
+ *   location: { x, y },
+ *   traces: [
+ *     { z: -2.0, safeZLine: "G0 Z7; ...", g0Line: "G0 X... Y...", trace: [...] },
+ *     { z: -2.5, safeZLine: "G0 Z7; ...", g0Line: "G0 X... Y...", trace: [...] }
+ *   ]
+ * }
+ */
 function parseGcodeBlocks(content) {
   priorToG0 = [];
   eof = [];
 
-  let notG0 = [];
-  const allG0 = [];
+  const rawBlocks = [];
+  let pendingLines = [];
+  let pendingSafeZLine = null;
+  let seenFirstPath = false;
+
   const lines = content.split(/\r?\n/);
   const parsedLines = extractParsedPositionsWithGcodeParser(content);
 
@@ -198,11 +201,12 @@ function parseGcodeBlocks(content) {
       ? String(parsedEntry.args.cmd).toLowerCase()
       : '';
 
-    const isG0Move = parsedCmd === 'g0' || lowerTrimmed.substr(0, 3) === 'g0 ';
+    const isG0 = parsedCmd === 'g0' || lowerTrimmed.startsWith('g0 ') || lowerTrimmed === 'g0';
 
-    if (isG0Move) {
+    if (isG0) {
       let x = false;
       let y = false;
+      const z = getAxisValue(lowerTrimmed, 'z');
 
       if (parsedEntry && parsedEntry.p2 && parsedEntry.args && !parsedEntry.args.isFake) {
         x = typeof parsedEntry.p2.x === 'number' ? parsedEntry.p2.x : false;
@@ -213,69 +217,137 @@ function parseGcodeBlocks(content) {
         y = coords[1];
       }
 
-      if (x !== false || y !== false) {
-        if (y === false && allG0.length > 0) {
-          y = findPreviousAxisCoordinate(allG0, 'y');
-        } else if (x === false && allG0.length > 0) {
-          x = findPreviousAxisCoordinate(allG0, 'x');
+      // Leading safe-height retract (e.g., "G0 Z7; move to z-safe height")
+      if (x === false && y === false && z !== false && z > 0) {
+        if (!seenFirstPath) {
+          priorToG0.push(...pendingLines);
+          pendingLines = [];
+        } else if (rawBlocks.length > 0 && pendingLines.length > 0) {
+          rawBlocks[rawBlocks.length - 1].trace.push(...pendingLines);
+          pendingLines = [];
         }
-
-        if (allG0.length > 0) {
-          const prevBlock = allG0[allG0.length - 1];
-          for (let m = 0; m < notG0.length; m++) {
-            prevBlock.followingLines.push(notG0[m]);
-          }
-        }
-
-        allG0.push({
-          x: x !== false ? x : 0,
-          y: y !== false ? y : 0,
-          followingLines: [rawLine]
-        });
-        notG0 = [];
-      } else {
-        notG0.push(rawLine);
+        pendingSafeZLine = rawLine;
+        continue;
       }
-    } else {
-      notG0.push(rawLine);
+
+      // Rapid XY positioning move starts a new pass
+      if (x !== false || y !== false) {
+        if (!seenFirstPath) {
+          priorToG0.push(...pendingLines);
+          pendingLines = [];
+          seenFirstPath = true;
+        } else if (rawBlocks.length > 0 && pendingLines.length > 0) {
+          rawBlocks[rawBlocks.length - 1].trace.push(...pendingLines);
+          pendingLines = [];
+        }
+
+        const prevLoc = rawBlocks.length > 0
+          ? rawBlocks[rawBlocks.length - 1].location
+          : { x: 0, y: 0 };
+        const resolvedX = x !== false ? x : prevLoc.x;
+        const resolvedY = y !== false ? y : prevLoc.y;
+
+        rawBlocks.push({
+          location: { x: resolvedX, y: resolvedY },
+          safeZLine: pendingSafeZLine,
+          g0Line: rawLine,
+          trace: []
+        });
+        pendingSafeZLine = null;
+        continue;
+      }
     }
 
-    if (allG0.length === 0) {
+    if (!seenFirstPath) {
       priorToG0.push(rawLine);
-    }
-  }
-
-  for (let m = 0; m < notG0.length; m++) {
-    const prefix = notG0[m].trimStart().toLowerCase().substr(0, 3);
-    const isMotionOrDwell = (
-      prefix === 'g0 ' ||
-      prefix === 'g1 ' ||
-      prefix === 'g2 ' ||
-      prefix === 'g3 ' ||
-      prefix === 'g4 '
-    );
-
-    if (isMotionOrDwell && allG0.length > 0) {
-      allG0[allG0.length - 1].followingLines.push(notG0[m]);
     } else {
-      eof.push(notG0[m]);
+      pendingLines.push(rawLine);
     }
   }
 
-  return allG0;
+  // Flush trailing lines after the final block
+  for (let m = 0; m < pendingLines.length; m++) {
+    const prefix = pendingLines[m].trimStart().toLowerCase().slice(0, 3);
+    const isMotionOrDwell = ['g0 ', 'g1 ', 'g2 ', 'g3 ', 'g4 '].includes(prefix);
+    if (isMotionOrDwell && rawBlocks.length > 0) {
+      rawBlocks[rawBlocks.length - 1].trace.push(pendingLines[m]);
+    } else {
+      eof.push(pendingLines[m]);
+    }
+  }
+
+  // Group blocks by starting (X, Y) coordinate (rounded to 4 decimals / 0.0001 mm)
+  const groupedMap = new Map();
+
+  for (let i = 0; i < rawBlocks.length; i++) {
+    const blk = rawBlocks[i];
+    const key = `${blk.location.x.toFixed(4)}_${blk.location.y.toFixed(4)}`;
+    const plungeZ = extractPlungeZ(blk.trace);
+
+    if (!groupedMap.has(key)) {
+      groupedMap.set(key, {
+        location: blk.location,
+        traces: []
+      });
+    }
+
+    groupedMap.get(key).traces.push({
+      z: plungeZ,
+      safeZLine: blk.safeZLine,
+      g0Line: blk.g0Line,
+      trace: blk.trace
+    });
+  }
+
+  // Sort each location's traces from shallowest Z to deepest Z (e.g., -2.0 before -2.5)
+  const groupedLocations = Array.from(groupedMap.values());
+  for (let i = 0; i < groupedLocations.length; i++) {
+    groupedLocations[i].traces.sort((a, b) => b.z - a.z);
+  }
+
+  return groupedLocations;
 }
 
-function buildOptimizedGcodeText() {
+function serializeTracePass(pass) {
+  let chunk = '';
+  if (pass.safeZLine) {
+    chunk += pass.safeZLine + '\n';
+  }
+  chunk += pass.g0Line + '\n';
+  for (let j = 0; j < pass.trace.length; j++) {
+    chunk += pass.trace[j] + '\n';
+  }
+  return chunk;
+}
+
+function buildOptimizedGcodeText(mode = DEFAULT_OPTIMIZE_MODE, order = best) {
   let output = '';
 
   for (let i = 0; i < priorToG0.length; i++) {
     output += priorToG0[i] + '\n';
   }
 
-  for (let i = 0; i < best.length; i++) {
-    const blockLines = points[best[i]].followingLines;
-    for (let j = 0; j < blockLines.length; j++) {
-      output += blockLines[j] + '\n';
+  if (mode === 'layer') {
+    let maxPasses = 0;
+    for (let i = 0; i < order.length; i++) {
+      const passCount = points[order[i]].traces.length;
+      if (passCount > maxPasses) maxPasses = passCount;
+    }
+
+    for (let passIdx = 0; passIdx < maxPasses; passIdx++) {
+      for (let i = 0; i < order.length; i++) {
+        const group = points[order[i]];
+        if (passIdx < group.traces.length) {
+          output += serializeTracePass(group.traces[passIdx]);
+        }
+      }
+    }
+  } else {
+    for (let i = 0; i < order.length; i++) {
+      const group = points[order[i]];
+      for (let passIdx = 0; passIdx < group.traces.length; passIdx++) {
+        output += serializeTracePass(group.traces[passIdx]);
+      }
     }
   }
 
@@ -312,9 +384,35 @@ function initData() {
   roulette = new Array(POPULATION_SIZE);
 }
 
+function nearestNeighborPath() {
+  const unvisited = new Set(points.map((_, idx) => idx));
+  const path = [0];
+  unvisited.delete(0);
+  let current = 0;
+
+  while (unvisited.size > 0) {
+    let bestNext = -1;
+    let bestDist = Infinity;
+
+    for (const candidate of unvisited) {
+      if (dis[current][candidate] < bestDist) {
+        bestDist = dis[current][candidate];
+        bestNext = candidate;
+      }
+    }
+
+    path.push(bestNext);
+    unvisited.delete(bestNext);
+    current = bestNext;
+  }
+
+  return path;
+}
+
 function GAInitialize() {
   countDistances();
-  for (let i = 0; i < POPULATION_SIZE; i++) {
+  population.push(nearestNeighborPath());
+  for (let i = 1; i < POPULATION_SIZE; i++) {
     population.push(randomIndivial(points.length));
   }
   setBestValue();
@@ -542,9 +640,9 @@ function randomIndivial(n) {
 }
 
 function evaluate(individual) {
-  let sum = dis[individual[0]][individual[individual.length - 1]];
+  let sum = 0;
   for (let i = 1; i < individual.length; i++) {
-    sum += dis[individual[i]][individual[i - 1]];
+    sum += dis[individual[i - 1]][individual[i]];
   }
   return sum;
 }
@@ -555,19 +653,19 @@ function countDistances() {
   for (let i = 0; i < length; i++) {
     dis[i] = new Array(length);
     for (let j = 0; j < length; j++) {
-      dis[i][j] = Math.floor(distance(points[i], points[j]));
+      dis[i][j] = distance(points[i].location, points[j].location);
     }
   }
 }
 
 function GANextGeneration() {
   currentGeneration++;
-  console.log('Gen:', currentGeneration, 'Pop length:', population?.length, 'Fitnesses:', population?.map(ind => ind?.fitness));
   gcode_selection();
   crossover();
   mutation();
   setBestValue();
 }
+
 
 /* ============================================================================
  * 5. PUBLIC ENTRY POINT FOR advanced-cam-gcode.js
@@ -575,11 +673,18 @@ function GANextGeneration() {
 
 /**
  * Optimizes G0 rapid-move ordering for a single G-code string and returns
- * the reordered G-code text. Returns the original string if fewer than 3
- * G0 blocks are present.
+ * the reordered G-code text.
+ *
+ * @param {string} gcodeText
+ * @param {number} [generations=DEFAULT_OPTIMIZE_GENERATIONS]
+ * @param {'sequential'|'layer'} [mode=DEFAULT_OPTIMIZE_MODE]
+ * @returns {string}
  */
-
-function optimizeSingleGcodeString(gcodeText, generations = DEFAULT_OPTIMIZE_GENERATIONS) {
+function optimizeSingleGcodeString(
+  gcodeText,
+  generations = DEFAULT_OPTIMIZE_GENERATIONS,
+  mode = DEFAULT_OPTIMIZE_MODE
+) {
   if (typeof gcodeText !== 'string' || gcodeText.trim().length === 0) {
     return gcodeText;
   }
@@ -587,8 +692,12 @@ function optimizeSingleGcodeString(gcodeText, generations = DEFAULT_OPTIMIZE_GEN
   initData();
   points = parseGcodeBlocks(gcodeText);
 
-  if (points.length < 3) {
+  if (points.length === 0) {
     return gcodeText;
+  }
+
+  if (points.length < 3) {
+    return buildOptimizedGcodeText(mode, points.map((_, i) => i));
   }
 
   GAInitialize();
@@ -599,5 +708,75 @@ function optimizeSingleGcodeString(gcodeText, generations = DEFAULT_OPTIMIZE_GEN
   }
 
   running = false;
-  return buildOptimizedGcodeText();
+
+  const optimizedGcode = buildOptimizedGcodeText(mode, best);
+
+  const beforeDist = calculateG0Distance(gcodeText);
+  const afterDist = calculateG0Distance(optimizedGcode);
+
+  if (afterDist >= beforeDist) {
+    console.log(
+      `[G-code Optimizer | ${mode}] No improvement (${beforeDist.toFixed(2)} -> ${afterDist.toFixed(2)}). Keeping original G-code.`
+    );
+    return gcodeText;
+  }
+
+  const saved = beforeDist - afterDist;
+  const pct = beforeDist > 0 ? ((saved / beforeDist) * 100).toFixed(1) : '0.0';
+
+  console.log(
+    `[G-code Optimizer | ${mode}] G0 distance: ${beforeDist.toFixed(2)} -> ${afterDist.toFixed(2)} (saved ${saved.toFixed(2)}, ${pct}%)`
+  );
+
+  return optimizedGcode;
+
+}
+
+
+/**
+ * Calculates the total XY rapid (G0-to-G0) travel distance for a G-code string.
+ *
+ * @param {string} gcodeText
+ * @param {boolean} [includeFromOrigin=false] - If true, includes travel from (0, 0) to the first G0
+ * @returns {number} Total distance in G-code units (mm/in)
+ */
+
+function calculateG0Distance(gcodeText, includeFromOrigin = false) {
+  if (typeof gcodeText !== 'string' || gcodeText.trim().length === 0) {
+    return 0;
+  }
+
+  const lines = gcodeText.split(/\r?\n/);
+  let currentX = 0;
+  let currentY = 0;
+  let hasFirstG0 = false;
+  let totalDistance = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const lower = lines[i].trimStart().toLowerCase();
+    if (!lower.startsWith('g0 ') && lower !== 'g0') {
+      continue;
+    }
+
+    const x = getAxisValue(lower, 'x');
+    const y = getAxisValue(lower, 'y');
+
+    // Ignore Z-only retracts (e.g., "G0 Z7")
+    if (x === false && y === false) {
+      continue;
+    }
+
+    const nextX = x !== false ? x : currentX;
+    const nextY = y !== false ? y : currentY;
+
+    if (hasFirstG0 || includeFromOrigin) {
+      totalDistance += euclidean(nextX - currentX, nextY - currentY);
+    }
+
+    currentX = nextX;
+    currentY = nextY;
+    hasFirstG0 = true;
+  }
+
+  return totalDistance;
 }

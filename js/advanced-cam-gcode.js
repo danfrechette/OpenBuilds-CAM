@@ -12,24 +12,39 @@ function trashGcode() {
   $('#gcodetrashbtn2').addClass('disabled');
   $('#gcodepreviewicon').removeClass('fg-grayBlue').addClass('fg-gray');
   $('#trashicon').removeClass('fg-red').addClass('fg-gray');
+  $('#gcode-distance-info').text('');
 }
 
-function makeGcode() {
+function makeGcode(optOptions) {
+  var options = optOptions || (
+    typeof window.getGcodeOptimizationOptions === 'function'
+      ? window.getGcodeOptimizationOptions()
+      : { enabled: false, mode: 'sequential' }
+  );
+
   if (toolpathWorkersBusy()) {
-    // console.log('not yet... rescheduling')
-    setTimeout(function() {
-      makeGcode()
+    // console.log('not yet... rescheduling');
+    setTimeout(function () {
+      makeGcode(options);
     }, 500);
   } else {
-    makeGcodeExec()
+    makeGcodeExec(options);
   }
 }
 
 
-function makeGcodeExec() {
+function makeGcodeExec(options) {
+  var totalBeforeDist = 0;
+  var totalAfterDist = 0;
+  var didOptimizeAny = false;
+
+  var opts = options || (
+    typeof window.getGcodeOptimizationOptions === 'function'
+      ? window.getGcodeOptimizationOptions()
+      : { enabled: false, mode: 'sequential' }
+  );
 
   if (toolpathsInScene.length > 0) {
-
     $('#gcodejobs').empty();
 
     // Button on Ribbon Menu
@@ -40,24 +55,18 @@ function makeGcodeExec() {
     $('#gcodesavebtn2').addClass('disabled');
     $('#gcodesavebtn2').removeClass('primary');
 
-    // Button on Window bar above Toolpaths
-
-
     setTimeout(function() {
       for (j = 0; j < toolpathsInScene.length; j++) {
-        // console.log(toolpathsInScene[j].userData.visible)
         if (toolpathsInScene[j].userData.visible) {
 
           if (toolpathsInScene[j].userData.camOperation == undefined) {
             console.log(`Toolpath Error: Toolpath-` + j + ` has not been configured! Please configure the toolpath before creating G-Code`)
           } else {
-            // todo: Settings params
             var rapidSpeed = 1000;
             var toolon = "";
             var tooloff = "";
-            // toolpath settings is applied to the parent Toolpath.  Each child in the "toolpath" is processed with the same settings
+
             if (toolpathsInScene[j].userData.camOperation.indexOf('Drill') == 0) {
-              // for Drilling, feed at Plunge Rate for the entire drill feed
               var Feedrate = toolpathsInScene[j].userData.camPlungerate;
             } else {
               var Feedrate = toolpathsInScene[j].userData.camFeedrate;
@@ -88,50 +97,87 @@ function makeGcodeExec() {
             }
 
             if (parseInt(Passes) && toolpathsInScene[j].userData.camOperation.indexOf('Laser') == 0) {
-              var g = ""
+              var g = "";
               var gcode = generateGcode(j, toolpathsInScene[j].userData.inflated, Feedrate, Plungerate, SpindleRPM, LaserPower, rapidSpeed, toolon, tooloff, ZClearance, false, PlasmaIHS, rampplunge);
               for (k = 0; k < Passes; k++) {
-                g += '; Pass ' + k + "\n"
-                g += gcode
+                g += '; Pass ' + k + "\n";
+                g += gcode;
               }
               toolpathsInScene[j].userData.gcode = g;
             } else {
               toolpathsInScene[j].userData.gcode = generateGcode(j, toolpathsInScene[j].userData.inflated, Feedrate, Plungerate, SpindleRPM, LaserPower, rapidSpeed, toolon, tooloff, ZClearance, false, PlasmaIHS, rampplunge);
             }
 
+            // Measure BEFORE optimization
+            var rawGcode = toolpathsInScene[j].userData.gcode;
+            var beforeDist = typeof calculateG0Distance === 'function'
+              ? calculateG0Distance(rawGcode)
+              : 0;
+            totalBeforeDist += beforeDist;
 
+            // Optimize rapid moves / depth ordering for the generated toolpath G-code
+            var opName = String(toolpathsInScene[j].userData.camOperation || '');
+            var isNonMilling = opName.indexOf('Laser') === 0 || opName.indexOf('Pen') === 0 || opName.indexOf('Plasma') === 0;
+            if (!isNonMilling && opts && opts.enabled && typeof optimizeSingleGcodeString === 'function') {
+              var gens = typeof DEFAULT_OPTIMIZE_GENERATIONS !== 'undefined'
+                ? DEFAULT_OPTIMIZE_GENERATIONS
+                : 2000;
+              toolpathsInScene[j].userData.gcode = optimizeSingleGcodeString(
+                rawGcode,
+                gens,
+                opts.mode
+              );
+              didOptimizeAny = true;
+            }
+
+            // Measure AFTER optimization
+            var afterDist = typeof calculateG0Distance === 'function'
+              ? calculateG0Distance(toolpathsInScene[j].userData.gcode)
+              : beforeDist;
+            totalAfterDist += afterDist;
 
             $("#savetpgcode").removeClass("disabled");
             $("#exportGcodeMenu").removeClass("disabled");
 
-            //   var template = `
-            // <form class="form-horizontal">
-            // 	<label for="gcode` + i + `" class="control-label">` + toolpathsInScene[j].name + `</label>
-            // 	<textarea id="gcode` + i + `" spellcheck="false" style="width: 100%; height: 80px;" placeholder="processing..." disabled></textarea>
-            // </form>`
-            //   $('#gcodejobs').append(template);
             $('#gcode' + i).val(toolpathsInScene[j].userData.gcode);
           }
         }
-
-
       }
 
       var startgcode = document.getElementById('startgcode').value;
-      $('#startgcodefinal').val(startgcode)
+      $('#startgcodefinal').val(startgcode);
       var endgcode = document.getElementById('endgcode').value;
       $('#endgcodefinal').val(endgcode);
 
-      // openGCodeFromText()
-      parseGcodeInWebWorker()
+      if (typeof calculateG0Distance === 'function') {
+        if (didOptimizeAny) {
+          var saved = totalBeforeDist - totalAfterDist;
+          if (saved > 0) {
+            var pct = totalBeforeDist > 0 ? ((saved / totalBeforeDist) * 100).toFixed(1) : '0.0';
+            $('#gcode-distance-info').text(
+              `G0 Distance: ${totalBeforeDist.toFixed(1)} → ${totalAfterDist.toFixed(1)} mm (saved ${saved.toFixed(1)} mm, ${pct}%)`
+            );
+          } else {
+            $('#gcode-distance-info').text(
+              `G0 Distance: ${totalBeforeDist.toFixed(1)} mm (no further reduction)`
+            );
+          }
+        } else {
+          $('#gcode-distance-info').text(
+            `G0 Distance: ${totalBeforeDist.toFixed(1)} mm`
+          );
+        }
+      }
 
+      parseGcodeInWebWorker();
     }, 100);
 
   } else {
-    var message = `Toolpath Error: No Toolpaths added yet.  You need to select some entities, add them to a new toolpath, and configure the toolpath, before generating G-Code`
+    var message = `Toolpath Error: No Toolpaths added yet.  You need to select some entities, add them to a new toolpath, and configure the toolpath, before generating G-Code`;
     Metro.toast.create(message, null, 4000, 'bg-red');
   }
 }
+
 
 function generateGcode(index, toolpathGrp, cutSpeed, plungeSpeed, spindleRpm, laserPwr, rapidSpeed, toolon, tooloff, clearanceHeight, zoffset, PlasmaIHS, rampplunge) {
 
