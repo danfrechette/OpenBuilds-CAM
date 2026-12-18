@@ -20,6 +20,13 @@ const BIT_CATALOG = {
       diameter: 0.2,
       flutes: 2
     },
+    'bit-v45': {
+      id: 'bit-v45',
+      name: '45° V-Bit (0.2mm Tip)',
+      type: 'V-Bit',
+      diameter: 0.2,
+      flutes: 2
+    },
     'bit-v30': {
       id: 'bit-v30',
       name: '30° V-Bit (0.1mm Tip)',
@@ -40,7 +47,130 @@ const BIT_CATALOG = {
       type: 'Laser / Plasma',
       diameter: 0.1,
       flutes: 0
+    },  
+    'freud-20-104': {
+      id: 'freud-20-104',
+      name: 'Freud #20-104 1/2" 90° V-Groove (1/4" Shank)',
+      type: 'V-Bit',
+      diameter: 12.7,
+      flutes: 2,
+      procurement: {
+        vendor: 'Freud',
+        partNumber: '20-104',
+        sku: '',
+        shankMm: 6.35,
+        coating: '',
+        unitUrl: 'https://www.freudtools.com/products/20-104'
+      }
+    },
+    'freud-20-152': {
+      id: 'freud-20-152',
+      name: 'Freud #20-152 1/2" 60° V-Groove (1/4" Shank)',
+      type: 'V-Bit',
+      diameter: 12.7,
+      flutes: 2,
+      procurement: {
+        vendor: 'Freud',
+        partNumber: '20-152',
+        sku: '',
+        shankMm: 6.35,
+        coating: '',
+        unitUrl: 'https://www.freudtools.com/products/20-152'
+      }
+    },
+    'freud-70-103': {
+      id: 'freud-70-103',
+      name: 'Freud #70-103 3/16" 7.5° Engraving V-Groove',
+      type: 'V-Bit',
+      diameter: 4.7625,
+      flutes: 1,
+      procurement: {
+        vendor: 'Freud',
+        partNumber: '70-103',
+        sku: '',
+        shankMm: 6.35,
+        coating: '',
+        unitUrl: 'https://www.freudtools.com/products/70-103'
+      }
+    },
+    'freud-71-040': {
+      id: 'freud-71-040',
+      name: 'Freud #71-040 1/8" O-Flute Straight',
+      type: 'Flat Endmill',
+      diameter: 3.175,
+      flutes: 1,
+      procurement: {
+        vendor: 'Freud',
+        partNumber: '71-040',
+        sku: '',
+        shankMm: 6.35,
+        coating: '',
+        unitUrl: 'https://www.freudtools.com/products/71-040'
+      }
+    },
+    'freud-72-101': {
+      id: 'freud-72-101',
+      name: 'Freud #72-101 1/4" Up-Cut Spiral Ball Nose',
+      type: 'Ball Nose',
+      diameter: 6.35,
+      flutes: 2,
+      procurement: {
+        vendor: 'Freud',
+        partNumber: '72-101',
+        sku: '',
+        shankMm: 6.35,
+        coating: '',
+        unitUrl: 'https://www.freudtools.com/products/72-101'
+      }
+    },
+    'freud-73-762': {
+      id: 'freud-73-762',
+      name: 'Freud #73-762 1/8" O-Flute Up-Cut Spiral',
+      type: 'Flat Endmill',
+      diameter: 3.175,
+      flutes: 1,
+      procurement: {
+        vendor: 'Freud',
+        partNumber: '73-762',
+        sku: '',
+        shankMm: 6.35,
+        coating: '',
+        unitUrl: 'https://www.freudtools.com/products/73-762'
+      }
+    },
+    'freud-75-025': {
+      id: 'freud-75-025',
+      name: 'Freud #75-025 1/4" O-Flute Up-Cut Spiral',
+      type: 'Flat Endmill',
+      diameter: 6.35,
+      flutes: 1,
+      procurement: {
+        vendor: 'Freud',
+        partNumber: '75-025',
+        sku: '',
+        shankMm: 6.35,
+        coating: '',
+        unitUrl: 'https://www.freudtools.com/products/75-025'
+      }
+    },
+    'freud-75-101': {
+      id: 'freud-75-101',
+      name: 'Freud #75-101 3/16" Up-Cut Spiral',
+      type: 'Flat Endmill',
+      diameter: 4.7625,
+      flutes: 2,
+      procurement: {
+        vendor: 'Freud',
+        partNumber: '75-101',
+        sku: '',
+        shankMm: 6.35,
+        coating: '',
+        unitUrl: 'https://www.freudtools.com/products/75-101'
+      }
+      
     }
+
+
   };
 
   const DEFAULT_MATERIALS = [
@@ -143,12 +273,28 @@ const BIT_CATALOG = {
           stepover: 40
         },
         {
+          bitId: 'bit-v45',
+          feedrate: 250,
+          plungerate: 100,
+          cutdepth: 0.08,
+          rpm: 20000,
+          stepover: 40
+        },
+        {
+          bitId: 'bit-v30',
+          feedrate: 250,
+          plungerate: 100,
+          cutdepth: 0.08,
+          rpm: 20000,
+          stepover: 40
+        },
+        {
           bitId: 'bit-v10',
           feedrate: 250,
           plungerate: 100,
           cutdepth: 0.08,
           rpm: 20000,
-          stepover: 4
+          stepover: 40
         }
       ]
     },

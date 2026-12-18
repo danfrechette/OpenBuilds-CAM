@@ -6,16 +6,15 @@
   const LEGACY_STORAGE_KEY = 'ob_cam_tool_library_v1';
   const ACTIVE_MAT_KEY = 'ob_cam_active_material_v1';
 
-  
-function resetMaterialFilter() {
-  activeMaterialName = '';
-  localStorage.setItem(ACTIVE_MAT_KEY, '');
+  function resetMaterialFilter() {
+    activeMaterialName = '';
+    localStorage.setItem(ACTIVE_MAT_KEY, '');
 
-  refreshMaterialSectionUI();
-  refreshAllQuickBars();
-}
+    refreshMaterialSectionUI();
+    refreshAllQuickBars();
+  }
 
-window.resetMaterialFilter = resetMaterialFilter;
+  window.resetMaterialFilter = resetMaterialFilter;
 
   function slugifyMaterial(name) {
     const slug = String(name || 'material')
@@ -23,6 +22,19 @@ window.resetMaterialFilter = resetMaterialFilter;
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '');
     return 'mat-' + (slug || Date.now());
+  }
+
+  function normalizeProcurement(rawProc) {
+    const p = rawProc && typeof rawProc === 'object' ? rawProc : {};
+    const parsedShank = parseFloat(p.shankMm);
+    return {
+      vendor: String(p.vendor ?? '').trim(),
+      partNumber: String(p.partNumber ?? '').trim(),
+      sku: String(p.sku ?? '').trim(),
+      shankMm: Number.isFinite(parsedShank) ? parsedShank : 0,
+      coating: String(p.coating ?? '').trim(),
+      unitUrl: String(p.unitUrl ?? '').trim()
+    };
   }
 
   function convertLegacyBitArrayToNormalized(legacyBits) {
@@ -36,7 +48,9 @@ window.resetMaterialFilter = resetMaterialFilter;
         name: b.name || 'Unnamed Bit',
         type: b.type || 'Flat Endmill',
         diameter: parseFloat(b.diameter) || 3.175,
-        flutes: parseInt(b.flutes, 10) || 1
+        flutes: parseInt(b.flutes, 10) || 1,
+        angleDeg: b.angleDeg !== undefined ? parseFloat(b.angleDeg) : undefined,
+        procurement: normalizeProcurement(b.procurement)
       };
 
       if (b.materials && typeof b.materials === 'object') {
@@ -80,13 +94,18 @@ window.resetMaterialFilter = resetMaterialFilter;
       const bitCatalog = {};
       Object.entries(raw.bitCatalog).forEach(([id, bit]) => {
         const cleanId = bit?.id || id;
-        bitCatalog[cleanId] = {
+        const entry = {
           id: cleanId,
           name: bit?.name || 'Unnamed Bit',
           type: bit?.type || 'Flat Endmill',
           diameter: parseFloat(bit?.diameter) || 3.175,
-          flutes: parseInt(bit?.flutes, 10) || 1
+          flutes: parseInt(bit?.flutes, 10) || 1,
+          procurement: normalizeProcurement(bit?.procurement)
         };
+        if (bit?.angleDeg !== undefined && bit?.angleDeg !== null && !Number.isNaN(Number(bit.angleDeg))) {
+          entry.angleDeg = parseFloat(bit.angleDeg);
+        }
+        bitCatalog[cleanId] = entry;
       });
 
       const materials = raw.materials.map((m, idx) => ({
@@ -118,22 +137,59 @@ window.resetMaterialFilter = resetMaterialFilter;
 
   let store = null;
 
+  function cloneDefaults() {
+    const srcCatalog =
+      (typeof TOOL_LIBRARY_DEFAULTS !== 'undefined' && TOOL_LIBRARY_DEFAULTS?.bitCatalog) ||
+      (typeof BIT_CATALOG !== 'undefined' && BIT_CATALOG) ||
+      {};
+    const srcMaterials =
+      (typeof TOOL_LIBRARY_DEFAULTS !== 'undefined' && TOOL_LIBRARY_DEFAULTS?.materials) ||
+      (typeof DEFAULT_MATERIALS !== 'undefined' && Array.isArray(DEFAULT_MATERIALS)
+        ? DEFAULT_MATERIALS
+        : []);
+
+    const normalized = normalizeLibraryData({
+      bitCatalog: JSON.parse(JSON.stringify(srcCatalog)),
+      materials: JSON.parse(JSON.stringify(srcMaterials))
+    });
+
+    return normalized || { bitCatalog: {}, materials: [] };
+  }
+
   function saveStore(nextStore) {
-    store = nextStore;
+    store = normalizeLibraryData(nextStore) || { bitCatalog: {}, materials: [] };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   }
 
+  function exportLibraryJson() {
+    const payload = {
+      version: 3,
+      bitCatalog: store.bitCatalog,
+      materials: store.materials
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'openbuilds-cam-materials-and-bits.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function resetLibraryToDefaults() {
+    const defaults = cloneDefaults();
+    saveStore(defaults);
+
+    activeMaterialName = '';
+    localStorage.setItem(ACTIVE_MAT_KEY, '');
+    selectedMaterialId = store.materials[0]?.id || '';
+    selectedBitId = Object.keys(store.bitCatalog)[0] || '';
+
+    renderModalContent();
+    refreshMaterialSectionUI();
+    refreshAllQuickBars();
+  }
+
   function loadStore() {
-    const safeDefaultCatalog =
-      typeof BIT_CATALOG !== 'undefined' && BIT_CATALOG
-        ? BIT_CATALOG
-        : {};
-
-    const safeDefaultMaterials =
-      typeof DEFAULT_MATERIALS !== 'undefined' && Array.isArray(DEFAULT_MATERIALS)
-        ? DEFAULT_MATERIALS
-        : [];
-
     try {
       const savedV2 = localStorage.getItem(STORAGE_KEY);
       if (savedV2) {
@@ -153,10 +209,7 @@ window.resetMaterialFilter = resetMaterialFilter;
       console.warn('Tool Library: Failed to parse saved library, loading defaults.', e);
     }
 
-    const fallback = {
-      bitCatalog: JSON.parse(JSON.stringify(safeDefaultCatalog)),
-      materials: JSON.parse(JSON.stringify(safeDefaultMaterials))
-    };
+    const fallback = cloneDefaults();
     saveStore(fallback);
     return fallback;
   }
@@ -218,12 +271,37 @@ window.resetMaterialFilter = resetMaterialFilter;
       .map(hydrateBitPreset);
   }
 
+  function getChipLoadForMaterial(materialId, materialName) {
+    if (typeof CHIP_LOAD_MM_BY_MATERIAL !== 'undefined' && CHIP_LOAD_MM_BY_MATERIAL) {
+      if (materialId && CHIP_LOAD_MM_BY_MATERIAL[materialId] !== undefined) {
+        return CHIP_LOAD_MM_BY_MATERIAL[materialId];
+      }
+    }
+    const nameKey = String(materialName || '').toLowerCase();
+    if (nameKey.includes('aluminum')) return 0.025;
+    if (nameKey.includes('acrylic') || nameKey.includes('plastic')) return 0.04;
+    if (nameKey.includes('mdf') || nameKey.includes('softwood')) return 0.08;
+    if (nameKey.includes('engrav')) return 0.02;
+    if (nameKey.includes('hardwood') || nameKey.includes('oak') || nameKey.includes('maple')) return 0.05;
+    return null;
+  }
+
+  function computeSuggestedFeedrate(bit, materialId, materialName, rpm) {
+    if (!bit || !bit.flutes || bit.flutes <= 0 || !rpm || rpm <= 0) return null;
+    if (typeof estimateFeedRateMmPerMin === 'function') {
+      const fromHelper = estimateFeedRateMmPerMin(bit, materialId, rpm);
+      if (fromHelper) return fromHelper;
+    }
+    const chipLoad = getChipLoadForMaterial(materialId, materialName);
+    if (!chipLoad) return null;
+    return Math.round(rpm * bit.flutes * chipLoad);
+  }
+
   function injectStyles() {
     if (document.getElementById('ob-tl-styles')) return;
     const style = document.createElement('style');
     style.id = 'ob-tl-styles';
     style.textContent = `
-      /* Quick-Apply Bar inside Toolpath Operation Settings */
       .ob-tl-bar {
         background: #2b2b2b;
         border: 1px solid #455a64;
@@ -273,8 +351,6 @@ window.resetMaterialFilter = resetMaterialFilter;
       .ob-tl-btn-success:hover { background: #4e8c12; }
       .ob-tl-btn-danger { background: #ce352c; color: #fff; }
       .ob-tl-btn-secondary { background: #607d8b; color: #fff; }
-
-      /* Floating Fallback Launcher Button */
       #ob-tl-floating-launcher {
         position: fixed;
         bottom: 16px;
@@ -290,11 +366,7 @@ window.resetMaterialFilter = resetMaterialFilter;
         cursor: pointer;
         box-shadow: 0 4px 12px rgba(0,0,0,0.35);
       }
-      #ob-tl-floating-launcher:hover {
-        background: #1589c2;
-      }
-
-      /* Modal Overlay */
+      #ob-tl-floating-launcher:hover { background: #1589c2; }
       #ob-tl-modal-backdrop {
         display: none;
         position: fixed;
@@ -307,8 +379,8 @@ window.resetMaterialFilter = resetMaterialFilter;
       #ob-tl-modal {
         background: #fff;
         color: #212121;
-        width: 860px;
-        max-width: 95vw;
+        width: 900px;
+        max-width: 96vw;
         max-height: 90vh;
         border-radius: 4px;
         box-shadow: 0 10px 30px rgba(0,0,0,0.4);
@@ -350,7 +422,7 @@ window.resetMaterialFilter = resetMaterialFilter;
         grid-template-columns: 270px 1fr;
         flex: 1;
         overflow: hidden;
-        min-height: 430px;
+        min-height: 450px;
       }
       .ob-tl-sidebar {
         border-right: 1px solid #ddd;
@@ -367,13 +439,24 @@ window.resetMaterialFilter = resetMaterialFilter;
       }
       .ob-tl-list-item:hover { background: #eceff1; }
       .ob-tl-list-item.active { background: #e1f5fe; border-left: 4px solid #1ba1e2; }
-      .ob-tl-editor {
-        padding: 16px;
-        overflow-y: auto;
+      .ob-tl-editor { padding: 16px; overflow-y: auto; }
+      .ob-tl-section-title {
+        margin: 14px 0 8px 0;
+        font-size: 13px;
+        font-weight: 700;
+        color: #263238;
+        border-bottom: 1px solid #e0e0e0;
+        padding-bottom: 4px;
       }
       .ob-tl-grid-2 {
         display: grid;
         grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .ob-tl-grid-3 {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
         gap: 10px;
         margin-bottom: 12px;
       }
@@ -409,6 +492,14 @@ window.resetMaterialFilter = resetMaterialFilter;
         padding: 3px 4px;
         box-sizing: border-box;
       }
+      .ob-tl-calc-note {
+        margin-top: 10px;
+        padding: 8px 10px;
+        background: #f5f7f8;
+        border-left: 3px solid #1ba1e2;
+        font-size: 11px;
+        color: #37474f;
+      }
       .ob-tl-modal-footer {
         padding: 10px 16px;
         background: #f1f3f4;
@@ -416,6 +507,35 @@ window.resetMaterialFilter = resetMaterialFilter;
         display: flex;
         justify-content: space-between;
         align-items: center;
+      }
+      #ob-tl-reset-backdrop {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.7);
+        z-index: 100000;
+        align-items: center;
+        justify-content: center;
+      }
+      #ob-tl-reset-dialog {
+        background: #fff;
+        color: #212121;
+        width: 430px;
+        max-width: 92vw;
+        border-radius: 4px;
+        box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      .ob-tl-reset-body { padding: 16px; font-size: 13px; line-height: 1.5; }
+      .ob-tl-reset-actions {
+        padding: 12px 16px;
+        background: #f1f3f4;
+        border-top: 1px solid #ddd;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8px;
       }
     `;
     document.head.appendChild(style);
@@ -471,16 +591,7 @@ window.resetMaterialFilter = resetMaterialFilter;
           id: slugifyMaterial(cleanName),
           name: cleanName,
           bits: defaultBitId
-            ? [
-                {
-                  bitId: defaultBitId,
-                  feedrate: 1200,
-                  plungerate: 400,
-                  cutdepth: 1.5,
-                  rpm: 16000,
-                  stepover: 40
-                }
-              ]
+            ? [{ bitId: defaultBitId, feedrate: 1200, plungerate: 400, cutdepth: 1.5, rpm: 16000, stepover: 40 }]
             : []
         };
 
@@ -548,7 +659,6 @@ window.resetMaterialFilter = resetMaterialFilter;
 
   function applyPresetToForm(container, bitPreset) {
     if (!bitPreset) return;
-
     const scope = container || document;
 
     const fieldRules = [
@@ -639,7 +749,7 @@ window.resetMaterialFilter = resetMaterialFilter;
     bar.className = 'ob-tl-bar';
 
     bar.innerHTML = `
-      <div class="ob-tl-bar-headedr">
+      <div class="ob-tl-bar-header">
         <span id="ob-tl-bar-title">Tool Library Preset</span>
         <button type="button" class="ob-tl-btn ob-tl-btn-primary" id="ob-tl-open-modal-btn">Manage Library</button>
       </div>
@@ -684,7 +794,8 @@ window.resetMaterialFilter = resetMaterialFilter;
       hydratedBits.forEach(b => {
         const opt = document.createElement('option');
         opt.value = b.id;
-        opt.textContent = `${b.name} (${b.diameter}mm)`;
+        const partTag = b.procurement?.partNumber ? ` [${b.procurement.partNumber}]` : '';
+        opt.textContent = `${b.name}${partTag} (${b.diameter}mm)`;
         if (b.id === selectedBitId) opt.selected = true;
         bitSel.appendChild(opt);
       });
@@ -764,6 +875,7 @@ window.resetMaterialFilter = resetMaterialFilter;
           <div style="display:flex; gap:6px;">
             <button type="button" class="ob-tl-btn ob-tl-btn-secondary" id="ob-tl-export-json">Export JSON</button>
             <button type="button" class="ob-tl-btn ob-tl-btn-secondary" id="ob-tl-import-json">Import JSON</button>
+            <button type="button" class="ob-tl-btn ob-tl-btn-danger" id="ob-tl-reset-defaults">Reset to Defaults</button>
             <input type="file" id="ob-tl-file-input" accept=".json" style="display:none;" />
           </div>
           <button type="button" class="ob-tl-btn ob-tl-btn-success" style="width:auto; padding: 6px 16px;" id="ob-tl-save-all">Save &amp; Apply Changes</button>
@@ -783,17 +895,8 @@ window.resetMaterialFilter = resetMaterialFilter;
       backdrop.style.display = 'none';
     };
 
-    document.getElementById('ob-tl-export-json').onclick = () => {
-      const payload = {
-        bitCatalog: store.bitCatalog,
-        materials: store.materials
-      };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'openbuilds-cam-materials-and-bits.json';
-      a.click();
-    };
+    document.getElementById('ob-tl-export-json').onclick = exportLibraryJson;
+    document.getElementById('ob-tl-reset-defaults').onclick = openResetConfirmDialog;
 
     const fileInput = document.getElementById('ob-tl-file-input');
     document.getElementById('ob-tl-import-json').onclick = () => fileInput.click();
@@ -809,6 +912,8 @@ window.resetMaterialFilter = resetMaterialFilter;
             selectedMaterialId = store.materials[0]?.id || '';
             selectedBitId = Object.keys(store.bitCatalog)[0] || '';
             renderModalContent();
+            refreshMaterialSectionUI();
+            refreshAllQuickBars();
           } else {
             alert('Invalid JSON format: expected { bitCatalog, materials } or a legacy bit array.');
           }
@@ -818,6 +923,58 @@ window.resetMaterialFilter = resetMaterialFilter;
       };
       reader.readAsText(file);
     };
+  }
+
+  function openResetConfirmDialog() {
+    let resetBackdrop = document.getElementById('ob-tl-reset-backdrop');
+    if (!resetBackdrop) {
+      resetBackdrop = document.createElement('div');
+      resetBackdrop.id = 'ob-tl-reset-backdrop';
+      resetBackdrop.innerHTML = `
+        <div id="ob-tl-reset-dialog" role="dialog" aria-modal="true" aria-labelledby="ob-tl-reset-title">
+          <div class="ob-tl-modal-header">
+            <strong id="ob-tl-reset-title">Reset Tool Library?</strong>
+            <button type="button" class="ob-tl-btn ob-tl-btn-danger" id="ob-tl-reset-close">&#10005;</button>
+          </div>
+          <div class="ob-tl-reset-body">
+            <p style="margin-top:0;">
+              <strong>Are you sure you want to reset the tool library to factory defaults?</strong>
+            </p>
+            <p style="margin-bottom:0; color:#455a64;">
+              This will overwrite all custom materials, bits, and cutting presets stored in your browser.
+              You can save a JSON backup of your current library before resetting.
+            </p>
+          </div>
+          <div class="ob-tl-reset-actions">
+            <button type="button" class="ob-tl-btn ob-tl-btn-secondary" id="ob-tl-reset-cancel">Cancel</button>
+            <button type="button" class="ob-tl-btn ob-tl-btn-primary" id="ob-tl-reset-save-first">Save Current Library</button>
+            <button type="button" class="ob-tl-btn ob-tl-btn-danger" id="ob-tl-reset-confirm">Reset Library</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(resetBackdrop);
+
+      const closeDialog = () => {
+        resetBackdrop.style.display = 'none';
+      };
+
+      resetBackdrop.querySelector('#ob-tl-reset-close').onclick = closeDialog;
+      resetBackdrop.querySelector('#ob-tl-reset-cancel').onclick = closeDialog;
+      resetBackdrop.addEventListener('click', e => {
+        if (e.target === resetBackdrop) closeDialog();
+      });
+
+      resetBackdrop.querySelector('#ob-tl-reset-save-first').onclick = () => {
+        exportLibraryJson();
+      };
+
+      resetBackdrop.querySelector('#ob-tl-reset-confirm').onclick = () => {
+        resetLibraryToDefaults();
+        closeDialog();
+      };
+    }
+
+    resetBackdrop.style.display = 'flex';
   }
 
   let onModalSaveCallback = null;
@@ -889,6 +1046,8 @@ window.resetMaterialFilter = resetMaterialFilter;
       const catalogBits = getCatalogBits();
       const presetRows = (currentMat.bits || [])
         .map((preset, idx) => {
+          const bitObj = store.bitCatalog[preset.bitId];
+          const suggestedFeed = computeSuggestedFeedrate(bitObj, currentMat.id, currentMat.name, preset.rpm);
           const bitOptions = catalogBits
             .map(b => `<option value="${escapeAttr(b.id)}" ${b.id === preset.bitId ? 'selected' : ''}>${b.name} (${b.diameter}mm)</option>`)
             .join('');
@@ -901,6 +1060,9 @@ window.resetMaterialFilter = resetMaterialFilter;
               <td><input type="number" step="any" class="preset-depth" value="${preset.cutdepth}" /></td>
               <td><input type="number" step="any" class="preset-rpm" value="${preset.rpm}" /></td>
               <td><input type="number" step="any" class="preset-step" value="${preset.stepover}" /></td>
+              <td style="white-space:nowrap; font-size:11px;">
+                ${suggestedFeed ? `<button type="button" class="ob-tl-btn ob-tl-btn-secondary calc-feed-btn" data-feed="${suggestedFeed}" title="Apply chip-load estimate">~${suggestedFeed}</button>` : '<span style="color:#90a4ae;">—</span>'}
+              </td>
               <td><button type="button" class="ob-tl-btn ob-tl-btn-danger del-preset-btn" data-idx="${idx}">&#10005;</button></td>
             </tr>
           `;
@@ -930,13 +1092,17 @@ window.resetMaterialFilter = resetMaterialFilter;
               <th>Depth</th>
               <th>RPM / Pwr</th>
               <th>Step %</th>
+              <th>Est. Feed</th>
               <th></th>
             </tr>
           </thead>
           <tbody id="ob-tl-preset-tbody">
-            ${presetRows || '<tr><td colspan="7" style="text-align:center; color:#607d8b;">No bit presets added for this material yet.</td></tr>'}
+            ${presetRows || '<tr><td colspan="8" style="text-align:center; color:#607d8b;">No bit presets added for this material yet.</td></tr>'}
           </tbody>
         </table>
+        <div class="ob-tl-calc-note">
+          Chip-load estimate uses <code>RPM &times; Flutes &times; ChipLoad</code> when available. Click a <code>~feed</code> button to apply it to that row before saving.
+        </div>
       `;
 
       function syncMaterialEdits() {
@@ -964,6 +1130,17 @@ window.resetMaterialFilter = resetMaterialFilter;
         });
         currentMat.bits = updatedPresets;
       }
+
+      editorEl.querySelectorAll('.calc-feed-btn').forEach(btn => {
+        btn.onclick = () => {
+          const tr = btn.closest('tr');
+          const feedInput = tr?.querySelector('.preset-feed');
+          const est = btn.getAttribute('data-feed');
+          if (feedInput && est) {
+            feedInput.value = est;
+          }
+        };
+      });
 
       document.getElementById('ob-tl-add-preset').onclick = () => {
         syncMaterialEdits();
@@ -1020,9 +1197,12 @@ window.resetMaterialFilter = resetMaterialFilter;
       bits.forEach(bit => {
         const item = document.createElement('div');
         item.className = 'ob-tl-list-item' + (bit.id === selectedBitId ? ' active' : '');
+        const partLine = bit.procurement?.partNumber
+          ? `${bit.procurement.vendor || 'Vendor'} #${bit.procurement.partNumber}`
+          : `${bit.type}`;
         item.innerHTML = `
           <div style="font-weight:600; font-size:12px;">${bit.name}</div>
-          <div style="font-size:11px; color:#607d8b;">${bit.type} &bull; &Oslash; ${bit.diameter}mm</div>
+          <div style="font-size:11px; color:#607d8b;">${partLine} &bull; &Oslash; ${bit.diameter}mm</div>
         `;
         item.onclick = () => {
           selectedBitId = bit.id;
@@ -1038,7 +1218,8 @@ window.resetMaterialFilter = resetMaterialFilter;
           name: 'New Custom Bit',
           type: 'Flat Endmill',
           diameter: 3.175,
-          flutes: 2
+          flutes: 2,
+          procurement: normalizeProcurement({})
         };
         selectedBitId = newId;
         renderModalContent();
@@ -1050,15 +1231,29 @@ window.resetMaterialFilter = resetMaterialFilter;
         return;
       }
 
+      const proc = normalizeProcurement(currentBit.procurement);
       const bitTypes = ['Flat Endmill', 'Ball Nose', 'V-Bit', 'Compression / Downcut', 'Drill', 'Laser / Plasma', 'Drag Knife'];
       const typeOptions = bitTypes
         .map(t => `<option value="${t}" ${currentBit.type === t ? 'selected' : ''}>${t}</option>`)
         .join('');
 
+      const referenceSummary = [
+        proc.vendor ? `Vendor: <strong>${escapeAttr(proc.vendor)}</strong>` : null,
+        proc.partNumber ? `Part #: <strong>${escapeAttr(proc.partNumber)}</strong>` : null,
+        proc.sku ? `SKU: <strong>${escapeAttr(proc.sku)}</strong>` : null,
+        proc.shankMm ? `Shank: <strong>${proc.shankMm}mm</strong>` : null,
+        `Diameter: <strong>${currentBit.diameter}mm</strong>`,
+        `Flutes: <strong>${currentBit.flutes}</strong>`
+      ].filter(Boolean).join(' &bull; ');
+
       editorEl.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
           <h4 style="margin:0;">Shared Bit Definition</h4>
           <button type="button" class="ob-tl-btn ob-tl-btn-danger" id="ob-tl-delete-bit">Delete Bit</button>
+        </div>
+        <div class="ob-tl-calc-note" style="margin: 0 0 12px 0; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <div>${referenceSummary}</div>
+          ${proc.unitUrl ? `<a href="${escapeAttr(proc.unitUrl)}" target="_blank" rel="noopener noreferrer" style="font-weight:600; color:#1589c2; white-space:nowrap;">Product Link &#8599;</a>` : ''}
         </div>
         <div class="ob-tl-grid-2">
           <div class="ob-tl-field">
@@ -1081,19 +1276,63 @@ window.resetMaterialFilter = resetMaterialFilter;
             <label>Flutes</label>
             <input type="number" id="edit-bit-flutes" value="${currentBit.flutes}" />
           </div>
+          <div class="ob-tl-field">
+            <label>V-Bit Angle (deg, optional)</label>
+            <input type="number" step="any" id="edit-bit-angle" value="${currentBit.angleDeg ?? ''}" placeholder="e.g., 60" />
+          </div>
+        </div>
+
+        <div class="ob-tl-section-title">Tooling Metadata</div>
+        <div class="ob-tl-grid-3">
+          <div class="ob-tl-field">
+            <label>Vendor</label>
+            <input type="text" id="edit-proc-vendor" value="${escapeAttr(proc.vendor)}" placeholder="e.g., Freud" />
+          </div>
+          <div class="ob-tl-field">
+            <label>Part Number</label>
+            <input type="text" id="edit-proc-part" value="${escapeAttr(proc.partNumber)}" placeholder="e.g., 75-101" />
+          </div>
+          <div class="ob-tl-field">
+            <label>Kit / SKU</label>
+            <input type="text" id="edit-proc-sku" value="${escapeAttr(proc.sku)}" placeholder="e.g., FREUD-87-208-KIT" />
+          </div>
+          <div class="ob-tl-field">
+            <label>Shank (mm)</label>
+            <input type="number" step="any" id="edit-proc-shank" value="${proc.shankMm}" />
+          </div>
+          <div class="ob-tl-field">
+            <label>Coating</label>
+            <input type="text" id="edit-proc-coating" value="${escapeAttr(proc.coating)}" placeholder="e.g., Black I.C.E." />
+          </div>
+          <div class="ob-tl-field">
+            <label>Product / Reference URL</label>
+            <input type="url" id="edit-proc-url" value="${escapeAttr(proc.unitUrl)}" placeholder="https://..." />
+          </div>
         </div>
       `;
 
       function syncBitEdits() {
         const oldId = currentBit.id;
         const nextId = (document.getElementById('edit-bit-id').value.trim() || oldId).replace(/\s+/g, '-');
+        const angleRaw = document.getElementById('edit-bit-angle').value.trim();
         const updatedBit = {
           id: nextId,
           name: document.getElementById('edit-bit-name').value.trim() || 'Unnamed Bit',
           type: document.getElementById('edit-bit-type').value,
           diameter: parseFloat(document.getElementById('edit-bit-dia').value) || 3.175,
-          flutes: parseInt(document.getElementById('edit-bit-flutes').value, 10) || 1
+          flutes: parseInt(document.getElementById('edit-bit-flutes').value, 10) || 1,
+          procurement: normalizeProcurement({
+            vendor: document.getElementById('edit-proc-vendor').value,
+            partNumber: document.getElementById('edit-proc-part').value,
+            sku: document.getElementById('edit-proc-sku').value,
+            shankMm: document.getElementById('edit-proc-shank').value,
+            coating: document.getElementById('edit-proc-coating').value,
+            unitUrl: document.getElementById('edit-proc-url').value
+          })
         };
+        if (angleRaw !== '' && !Number.isNaN(Number(angleRaw))) {
+          updatedBit.angleDeg = parseFloat(angleRaw);
+        }
 
         delete store.bitCatalog[oldId];
         store.bitCatalog[nextId] = updatedBit;
@@ -1146,25 +1385,8 @@ window.resetMaterialFilter = resetMaterialFilter;
     }
   }
 
-  // function createFloatingLauncher() {
-  //   if (document.getElementById('ob-tl-floating-launcher')) return;
-  //   const btn = document.createElement('button');
-  //   btn.id = 'ob-tl-floating-launcher';
-  //   btn.type = 'button';
-  //   btn.textContent = 'Tool Library';
-  //   btn.title = 'Open CNC / Laser Tool Library';
-  //   btn.onclick = () => {
-  //     openModal(() => {
-  //       refreshMaterialSectionUI();
-  //       refreshAllQuickBars();
-  //     });
-  //   };
-  //   document.body.appendChild(btn);
-  // }
-
   function initObserver() {
     injectStyles();
-    // createFloatingLauncher();
     scanAndInject();
 
     let debounceTimer = null;

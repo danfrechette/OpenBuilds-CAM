@@ -147,29 +147,53 @@ function readFile(evt) {
 // drag/drop
 function initDragDrop() {
   var dropTarget = document.getElementById('renderArea');
+  var dragDepth = 0;
+
+  var hideOverlay = function() {
+    dragDepth = 0;
+    $('#draganddrop').hide();
+  };
+
+  var onDragEnter = function(e) {
+    e.stopPropagation();
+    e.preventDefault();
+    dragDepth++;
+    $('#draganddrop').show();
+  };
 
   var onDragLeave = function(e) {
     e.stopPropagation();
     e.preventDefault();
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) {
+      $('#draganddrop').hide();
+    }
   };
 
   var onDragOver = function(e) {
     e.stopPropagation();
     e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy'; // Explicitly show this is a copy.
+    e.dataTransfer.dropEffect = 'copy';
     $('#draganddrop').show();
   };
 
   var onDrop = function(e) {
     e.preventDefault();
-    $('#draganddrop').hide();
-    console.log(e)
+    hideOverlay();
+    console.log(e);
     readFile(e);
   };
 
+  dropTarget.addEventListener('dragenter', onDragEnter, false);
   dropTarget.addEventListener('drop', onDrop, false);
   dropTarget.addEventListener('dragover', onDragOver, false);
   dropTarget.addEventListener('dragleave', onDragLeave, false);
+
+  window.addEventListener('dragend', hideOverlay, false);
+  window.addEventListener('blur', hideOverlay, false);
+  document.addEventListener('dragleave', function(e) {
+    if (!e.relatedTarget) hideOverlay();
+  }, false);
 }
 
 // load file

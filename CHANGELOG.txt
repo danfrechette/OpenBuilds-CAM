@@ -1,3 +1,6 @@
+12 Dec 2026:  Fixed drag-and-drop overlay persistence (main.js): Tracked nested drag events with a depth counter and added 
+              window/document cleanup handlers so #draganddrop hides reliably when dragging out of the viewport, canceling 
+              a drag, or losing window focus. 
 17 Dec 2026:  Added additional shapes and improved the interface to include rotational values.
 17 Dec 2026:  Added G-Code optimization to improve the path arrangements G0 to G0.
 17 Dec 2026:  Added a tool and material dialog.
